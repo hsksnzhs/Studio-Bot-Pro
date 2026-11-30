@@ -15,74 +15,47 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Find and extract Android project
-        shell: bash
+      - name: Extract project
         run: |
           set -e
-
-          echo "Searching for Android ZIP..."
           ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found"
-            find . -maxdepth 3 -type f
-            exit 1
-          fi
-
-          echo "Found: $ZIP_FILE"
+          test -n "$ZIP_FILE"
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
 
-      - name: Find Gradle project
+      - name: Find Android project
         id: project
-        shell: bash
         run: |
           set -e
+          FILE=$(find extracted -type f -name settings.gradle -o -name settings.gradle.kts | head -n 1)
+          test -n "$FILE"
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Project directory: $DIR"
 
-          GRADLE_FILE=$(find extracted -type f -name gradlew | head -n 1)
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: gradlew not found"
-            find extracted -maxdepth 4 -type f
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
-          echo "Android project: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
-
-      - name: Build Debug APK
-        shell: bash
+      - name: Build APK
         run: |
-          set -e
           cd "${{ steps.project.outputs.dir }}"
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          gradle --no-daemon assembleDebug
 
       - name: Verify APK
-        shell: bash
         run: |
-          set -e
-          APK=$(find extracted -type f -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
-
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated"
-            exit 1
-          fi
-
-          echo "APK generated successfully:"
-          ls -lh "$APK"
+          find extracted -type f -name "*.apk"
+          test -n "$(find extracted -type f -path "*/outputs/apk/debug/*.apk" | head -n 1)"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -90,4 +63,3 @@ jobs:
           name: Studio-Bot-Pro-APK
           path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
